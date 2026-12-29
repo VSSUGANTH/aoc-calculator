@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --aoc-bg: 250 248 244;       /* Warm cream #FAF8F4 */
+    --aoc-surface: 255 255 255;  /* Crisp ivory #FFFFFF */
+    --aoc-surface-2: 243 240 233;/* Soft linen #F3F0E9 */
+    --aoc-border: 226 221 210;   /* Warm stone #E2DDD2 */
+    --aoc-text: 28 25 23;        /* Deep espresso #1C1917 */
+    --aoc-muted: 120 113 108;    /* Muted warm gray #78716C */
+    --aoc-gold: 180 120 20;      /* Antique gold #B47814 */
+  }
+
+  .dark {
+    --aoc-bg: 18 17 15;          /* Warm obsidian #12110F */
+    --aoc-surface: 28 26 23;     /* Charcoal espresso #1C1A17 */
+    --aoc-surface-2: 38 35 30;   /* Elevated slate-brown #26231E */
+    --aoc-border: 58 53 45;      /* Subtle bronze border #3A352D */
+    --aoc-text: 245 242 235;     /* Warm alabaster #F5F2EB */
+    --aoc-muted: 168 162 152;    /* Warm ash #A8A298 */
+    --aoc-gold: 217 166 74;      /* Brushed gold #D9A64A */
+  }
+
+  html,
+  body {
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: rgb(var(--aoc-bg));
+    color: rgb(var(--aoc-text));
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+}
+
+/* Tabular numeric utility for prices, OI, IV, Greeks, and percentages */
+.font-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1, 'lnum' 1;
+}
+
+/* Optional subtle warm graph-paper backdrop for AOC terminal panels */
+.aoc-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(120, 113, 108, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(120, 113, 108, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.dark .aoc-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(217, 166, 74, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(217, 166, 74, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* AOC v27.2.0 OI / Chg OI / Volume Heat Legend utilities */
+.aoc-heat-call-highest {
+  background-color: #b91c1c;
+  color: #ffffff;
+}
+
+.dark .aoc-heat-call-highest {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+
+.aoc-heat-put-highest {
+  background-color: #15803d;
+  color: #ffffff;
+}
+
+.dark .aoc-heat-put-highest {
+  background-color: #16a34a;
+  color: #ffffff;
+}
+
+.aoc-heat-second {
+  background-color: rgba(234, 179, 8, 0.34);
+  color: #713f12;
+}
+
+.dark .aoc-heat-second {
+  background-color: rgba(234, 179, 8, 0.28);
+  color: #fef08a;
+}
+
+.aoc-heat-near75 {
+  background-color: rgba(254, 240, 138, 0.58);
+  color: #854d0e;
+}
+
+.dark .aoc-heat-near75 {
+  background-color: rgba(250, 204, 21, 0.14);
+  color: #fde68a;
+}
+
+/* Subtle tick flash pulse animations — background-only for zero layout shift */
+@keyframes flashUp {
+  0% {
+    background-color: rgba(22, 163, 74, 0.32);
+  }
+  55% {
+    background-color: rgba(22, 163, 74, 0.14);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes flashDown {
+  0% {
+    background-color: rgba(220, 38, 38, 0.32);
+  }
+  55% {
+    background-color: rgba(220, 38, 38, 0.14);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes flashUpLight {
+  0% {
+    background-color: rgba(21, 128, 61, 0.24);
+  }
+  55% {
+    background-color: rgba(21, 128, 61, 0.1);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes flashDownLight {
+  0% {
+    background-color: rgba(185, 28, 28, 0.22);
+  }
+  55% {
+    background-color: rgba(185, 28, 28, 0.09);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.flash-up {
+  animation: flashUpLight 850ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.flash-down {
+  animation: flashDownLight 850ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .flash-up {
+  animation: flashUp 850ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .flash-down {
+  animation: flashDown 850ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Custom subtle scrollbars tuned for warm obsidian & cream AOC palette */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.38) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(217, 166, 74, 0.24) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(120, 113, 108, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(120, 113, 108, 0.56);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(217, 166, 74, 0.24);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(217, 166, 74, 0.42);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-up,
+  .flash-down,
+  .dark .flash-up,
+  .dark .flash-down {
+    animation: none;
+  }
+}
