@@ -125,18 +125,20 @@ export function SplitPriceChart({ snapshot, theme }: SplitPriceChartProps) {
             </div>
           </div>
 
-          <div className="font-num text-right text-[10px]">
-            <div className="text-aoc-muted">F {formatNumber(summary.futurePrice, 1)}</div>
-            <div
-              className={`font-semibold ${
-                summary.futureBasis >= 0
-                  ? 'text-green-700 dark:text-green-400'
-                  : 'text-red-700 dark:text-red-400'
-              }`}
-            >
-              F-S {formatSigned(summary.futureBasis, 1)}
+          {summary.hasFutureData && (
+            <div className="font-num text-right text-[10px]">
+              <div className="text-aoc-muted">F {formatNumber(summary.futurePrice, 1)}</div>
+              <div
+                className={`font-semibold ${
+                  summary.futureBasis >= 0
+                    ? 'text-green-700 dark:text-green-400'
+                    : 'text-red-700 dark:text-red-400'
+                }`}
+              >
+                F-S {formatSigned(summary.futureBasis, 1)}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Key Level Legend Pills */}
@@ -177,8 +179,14 @@ export function SplitPriceChart({ snapshot, theme }: SplitPriceChartProps) {
       {/* Chart Area */}
       <div className="aoc-grid-bg relative flex-1 p-2 sm:p-3">
         {summary.priceHistory.length === 0 ? (
-          <div className="flex h-full min-h-[260px] items-center justify-center text-xs text-aoc-muted">
-            Waiting for intraday price bars…
+          <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
+            <Activity className="h-6 w-6 text-aoc-muted/70" />
+            <p className="mt-2 text-xs font-semibold text-aoc-text">
+              No intraday 1-min candles returned by Upstox yet
+            </p>
+            <p className="mt-1 max-w-xs text-[11px] text-aoc-muted">
+              Intraday candles may be unavailable pre-market, on holidays, or outside active trading hours.
+            </p>
           </div>
         ) : (
           <div className="h-full min-h-[340px] w-full">

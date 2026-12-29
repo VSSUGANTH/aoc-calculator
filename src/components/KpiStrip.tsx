@@ -87,9 +87,11 @@ export function KpiStrip({ snapshot, onSelectStrike }: KpiStripProps) {
           >
             {formatSigned(summary.spotChange)} ({formatSigned(summary.spotChangePct, 2, '%')})
           </span>
-          <span className="font-num hidden shrink-0 text-aoc-muted sm:inline">
-            F-S {formatSigned(summary.futureBasis, 1)}
-          </span>
+          {summary.hasFutureData && (
+            <span className="font-num hidden shrink-0 text-aoc-muted sm:inline">
+              F-S {formatSigned(summary.futureBasis, 1)}
+            </span>
+          )}
         </div>
       </div>
 

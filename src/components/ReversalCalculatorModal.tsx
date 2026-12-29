@@ -3,6 +3,7 @@ import { Calculator, Info, RotateCcw, X, Zap } from 'lucide-react';
 import type { OptionChainSnapshot } from '../types/market';
 import {
   calculateManualReversal,
+  computeDteFromExpiry,
   formatCompactOI,
   formatINR,
   formatNumber,
@@ -26,7 +27,7 @@ export interface CalcSeed {
 
 interface ReversalCalculatorModalProps {
   isOpen: boolean;
-  snapshot: OptionChainSnapshot;
+  snapshot: OptionChainSnapshot | null;
   selectedStrike: number | null;
   seed: CalcSeed | null;
   onClose: () => void;
@@ -56,9 +57,7 @@ function buildSeedFromSnapshot(
     (strike !== null ? snapshot.rows.find((r) => r.strike === strike) : undefined) ??
     snapshot.rows.find((r) => r.isATM) ??
     snapshot.rows[0];
-  const expiryIdx = Math.max(0, snapshot.config.expiries.indexOf(snapshot.expiry));
-  const defaultDte =
-    snapshot.config.exchange === 'MCX' ? 18 + expiryIdx * 30 : 4 + expiryIdx * 7;
+  const defaultDte = computeDteFromExpiry(snapshot.expiry);
 
   return {
     spot: snapshot.summary.spot,
@@ -131,14 +130,22 @@ export function ReversalCalculatorModal({
   seed,
   onClose,
 }: ReversalCalculatorModalProps) {
-  const [form, setForm] = useState<FormState>(() =>
-    seedToForm(seed ?? buildSeedFromSnapshot(snapshot, selectedStrike)),
-  );
+  const [form, setForm] = useState<FormState>(() => {
+    if (seed) return seedToForm(seed);
+    if (snapshot) return seedToForm(buildSeedFromSnapshot(snapshot, selectedStrike));
+    return EMPTY_FORM;
+  });
 
   // Sync form whenever modal opens with a new seed
   useEffect(() => {
     if (isOpen) {
-      setForm(seedToForm(seed ?? buildSeedFromSnapshot(snapshot, null)));
+      if (seed) {
+        setForm(seedToForm(seed));
+      } else if (snapshot) {
+        setForm(seedToForm(buildSeedFromSnapshot(snapshot, null)));
+      } else {
+        setForm(EMPTY_FORM);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, seed]);
@@ -148,11 +155,12 @@ export function ReversalCalculatorModal({
   };
 
   const handleLoadAtm = () => {
+    if (!snapshot) return;
     setForm(seedToForm(buildSeedFromSnapshot(snapshot, snapshot.summary.atmStrike)));
   };
 
   const handleLoadSelected = () => {
-    if (selectedStrike !== null) {
+    if (snapshot && selectedStrike !== null) {
       setForm(seedToForm(buildSeedFromSnapshot(snapshot, selectedStrike)));
     }
   };
@@ -265,12 +273,14 @@ export function ReversalCalculatorModal({
             <button
               type="button"
               onClick={handleLoadAtm}
-              className="flex items-center gap-1 rounded-lg border border-aoc-gold/45 bg-aoc-gold/15 px-2.5 py-1 text-[11px] font-semibold text-aoc-gold transition hover:bg-aoc-gold/25"
+              disabled={!snapshot}
+              title={!snapshot ? 'Connect Upstox API to load live ATM values' : 'Load live ATM strike values'}
+              className="flex items-center gap-1 rounded-lg border border-aoc-gold/45 bg-aoc-gold/15 px-2.5 py-1 text-[11px] font-semibold text-aoc-gold transition hover:bg-aoc-gold/25 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Zap className="h-3 w-3" />
               Load ATM
             </button>
-            {selectedStrike !== null && (
+            {snapshot && selectedStrike !== null && (
               <button
                 type="button"
                 onClick={handleLoadSelected}
@@ -519,15 +529,22 @@ export function ReversalCalculatorModal({
                   Enter valid positive values
                 </p>
                 <p className="mt-1 max-w-sm text-xs text-aoc-muted">
-                  Symbol Step, Spot Price, and Strike Price must be greater than zero. Click{' '}
-                  <button
-                    type="button"
-                    onClick={handleLoadAtm}
-                    className="font-semibold text-aoc-gold underline"
-                  >
-                    Load ATM
-                  </button>{' '}
-                  to populate live figures instantly.
+                  Symbol Step, Spot Price, and Strike Price must be greater than zero.{' '}
+                  {snapshot ? (
+                    <>
+                      Click{' '}
+                      <button
+                        type="button"
+                        onClick={handleLoadAtm}
+                        className="font-semibold text-aoc-gold underline"
+                      >
+                        Load ATM
+                      </button>{' '}
+                      to populate live Upstox figures instantly.
+                    </>
+                  ) : (
+                    'Enter values manually, or connect Upstox API to auto-fill live chain data.'
+                  )}
                 </p>
               </div>
             ) : (

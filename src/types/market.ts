@@ -1,4 +1,4 @@
-export type Exchange = 'NSE' | 'BSE' | 'MCX';
+export type Exchange = 'NSE' | 'BSE';
 
 export type SymbolId =
   | 'NIFTY'
@@ -6,8 +6,7 @@ export type SymbolId =
   | 'FINNIFTY'
   | 'MIDCPNIFTY'
   | 'SENSEX'
-  | 'BANKEX'
-  | 'CRUDEOIL';
+  | 'BANKEX';
 
 export type FlashDir = 'up' | 'down' | 'none';
 
@@ -21,6 +20,25 @@ export type PcrBias =
 export type LevelStatus = 'Strong' | 'WTT' | 'WTB';
 
 export type HeatTier = 'highest' | 'second' | 'near75' | 'none';
+
+export type FeedStatus = 'unconfigured' | 'connecting' | 'live' | 'paused' | 'error';
+
+export interface UpstoxConfig {
+  accessToken: string;
+  apiBase: string;
+  pollIntervalMs: number;
+  rememberToken: boolean;
+}
+
+export interface FeedState {
+  status: FeedStatus;
+  error: string | null;
+  lastErrorCode: number | null;
+  expiries: string[];
+  isFetching: boolean;
+  lastUpdatedAt: number | null;
+  sourceLabel: string;
+}
 
 export interface Greeks {
   delta: number;
@@ -59,11 +77,9 @@ export interface SymbolConfig {
   id: SymbolId;
   label: string;
   exchange: Exchange;
+  instrumentKey: string;
   step: number;
   lotSize: number;
-  baseSpot: number;
-  baseIv: number;
-  strikesEachSide: number;
   expiries: string[];
 }
 
@@ -74,6 +90,13 @@ export interface RawSideData {
   iv: number;
   ltp: number;
   netChg: number;
+  greeks?: Greeks;
+  bidPrice?: number;
+  askPrice?: number;
+  bidQty?: number;
+  askQty?: number;
+  pop?: number;
+  instrumentKey?: string;
 }
 
 export interface RawOptionRow {
@@ -89,6 +112,12 @@ export interface SideData {
   iv: number;
   ltp: number;
   netChg: number;
+  bidPrice?: number;
+  askPrice?: number;
+  bidQty?: number;
+  askQty?: number;
+  pop?: number;
+  instrumentKey?: string;
   timeValue: number;
   intrinsicValue: number;
   greeks: Greeks;
@@ -138,6 +167,8 @@ export interface LevelInfo {
 }
 
 export interface ChainSummary {
+  dataSource: 'upstox';
+  hasFutureData: boolean;
   spot: number;
   prevClose: number;
   spotChange: number;
@@ -214,13 +245,21 @@ export interface ManualReversalResult {
   explanation: string[];
 }
 
-export type SnapshotListener = (snapshot: OptionChainSnapshot) => void;
+export type SnapshotListener = (snapshot: OptionChainSnapshot | null) => void;
+export type FeedStateListener = (state: FeedState) => void;
 
 export interface MarketFeedProvider {
-  getSnapshot(symbol?: SymbolId, expiry?: string): OptionChainSnapshot;
+  configure(config: Partial<UpstoxConfig>): void;
+  getConfig(): UpstoxConfig;
+  getState(): FeedState;
+  getSnapshot(): OptionChainSnapshot | null;
   subscribe(listener: SnapshotListener): () => void;
+  subscribeState(listener: FeedStateListener): () => void;
+  selectSymbol(symbol: SymbolId, expiry?: string): void;
+  selectExpiry(expiry: string): void;
+  setCustomInstrumentKey(instrumentKey: string | null, label?: string): void;
   setPaused(paused: boolean): void;
   isPaused(): boolean;
-  triggerTick(): void;
+  refreshNow(): Promise<void>;
   disconnect(): void;
 }

@@ -221,20 +221,45 @@ export function OptionChainTable({
 
           {/* Center: Cobalt Royal Blue Spot / Future Pill */}
           <div className="font-num inline-flex shrink-0 items-center gap-2 rounded-full bg-[#1d4ed8] px-3.5 py-1 text-[11px] font-bold tracking-tight text-white shadow-md ring-1 ring-blue-300/40 dark:bg-[#2563eb]">
-            <span>F {formatNumber(summary.futurePrice, 1)}</span>
-            <span className="opacity-60">·</span>
-            <span>Spot {formatNumber(summary.spot, 2)}</span>
-            <span
-              className={`rounded px-1 py-0.5 text-[10px] font-bold ${
-                summary.spotChange >= 0
-                  ? 'bg-green-500/25 text-green-100'
-                  : 'bg-red-500/30 text-red-100'
-              }`}
-            >
-              {formatSigned(summary.spotChange, 1)}
-            </span>
-            <span className="opacity-60">·</span>
-            <span className="text-blue-100">F-S {formatSigned(summary.futureBasis, 1)}</span>
+            {summary.hasFutureData ? (
+              <>
+                <span>F {formatNumber(summary.futurePrice, 1)}</span>
+                <span className="opacity-60">·</span>
+                <span>Spot {formatNumber(summary.spot, 2)}</span>
+                <span
+                  className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                    summary.spotChange >= 0
+                      ? 'bg-green-500/25 text-green-100'
+                      : 'bg-red-500/30 text-red-100'
+                  }`}
+                >
+                  {formatSigned(summary.spotChange, 1)}
+                </span>
+                <span className="opacity-60">·</span>
+                <span className="text-blue-100">F-S {formatSigned(summary.futureBasis, 1)}</span>
+              </>
+            ) : (
+              <>
+                <span>Spot {formatNumber(summary.spot, 2)}</span>
+                <span
+                  className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                    summary.spotChange >= 0
+                      ? 'bg-green-500/25 text-green-100'
+                      : 'bg-red-500/30 text-red-100'
+                  }`}
+                >
+                  {formatSigned(summary.spotChange, 1)}
+                </span>
+                {summary.prevClose > 0 && (
+                  <>
+                    <span className="opacity-60">·</span>
+                    <span className="text-blue-100">
+                      Prev Close {formatNumber(summary.prevClose, 2)}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
           </div>
 
           {/* Right: Resistance Shift Event (SFB/SFT) */}

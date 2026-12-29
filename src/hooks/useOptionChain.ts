@@ -1,55 +1,95 @@
 import { useCallback, useEffect, useState } from 'react';
-import { SYMBOLS, marketFeed } from '../services/marketFeed';
-import type { MarketFeedProvider, OptionChainSnapshot, SymbolId } from '../types/market';
+import { clearUpstoxToken, upstoxFeed } from '../services/upstoxFeed';
+import type {
+  FeedState,
+  MarketFeedProvider,
+  OptionChainSnapshot,
+  SymbolId,
+  UpstoxConfig,
+} from '../types/market';
 
 export interface UseOptionChainResult {
   symbol: SymbolId;
   expiry: string;
-  snapshot: OptionChainSnapshot;
+  customKey: string;
+  snapshot: OptionChainSnapshot | null;
+  feedState: FeedState;
+  config: UpstoxConfig;
   paused: boolean;
   setSymbol: (nextSymbol: SymbolId) => void;
   setExpiry: (nextExpiry: string) => void;
+  setCustomKey: (instrumentKey: string | null, label?: string) => void;
   togglePause: () => void;
-  stepTick: () => void;
+  refreshNow: () => Promise<void>;
+  applyConfig: (next: Partial<UpstoxConfig>) => void;
+  disconnect: () => void;
 }
 
-export function useOptionChain(feed: MarketFeedProvider = marketFeed): UseOptionChainResult {
-  const [snapshot, setSnapshot] = useState<OptionChainSnapshot>(() => feed.getSnapshot());
-  const [symbol, setSymbolState] = useState<SymbolId>(() => snapshot.symbol);
-  const [expiry, setExpiryState] = useState<string>(() => snapshot.expiry);
+export function useOptionChain(feed: MarketFeedProvider = upstoxFeed): UseOptionChainResult {
+  const [snapshot, setSnapshot] = useState<OptionChainSnapshot | null>(() => feed.getSnapshot());
+  const [feedState, setFeedState] = useState<FeedState>(() => feed.getState());
+  const [config, setConfig] = useState<UpstoxConfig>(() => feed.getConfig());
+  const [symbol, setSymbolState] = useState<SymbolId>(() => snapshot?.symbol ?? 'NIFTY');
+  const [expiry, setExpiryState] = useState<string>(() => snapshot?.expiry ?? '');
+  const [customKey, setCustomKeyState] = useState<string>('');
   const [paused, setPaused] = useState<boolean>(() => feed.isPaused());
 
   useEffect(() => {
-    const initial = feed.getSnapshot(symbol, expiry);
-    setSnapshot(initial);
-    const unsubscribe = feed.subscribe((next) => {
-      setSnapshot(next);
+    setSnapshot(feed.getSnapshot());
+    setFeedState(feed.getState());
+    setConfig(feed.getConfig());
+    setPaused(feed.isPaused());
+
+    const unsubscribeSnapshot = feed.subscribe((nextSnap) => {
+      setSnapshot(nextSnap);
+      if (nextSnap) {
+        setSymbolState(nextSnap.symbol);
+        setExpiryState(nextSnap.expiry);
+      }
     });
+
+    const unsubscribeState = feed.subscribeState((nextState) => {
+      setFeedState(nextState);
+      setExpiryState((prev) => {
+        if (nextState.expiries.length === 0) return '';
+        if (prev && nextState.expiries.includes(prev)) return prev;
+        return nextState.expiries[0];
+      });
+    });
+
     return () => {
-      unsubscribe();
+      unsubscribeSnapshot();
+      unsubscribeState();
     };
-    // Re-subscribe only if the feed provider instance changes
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feed]);
 
   const setSymbol = useCallback(
     (nextSymbol: SymbolId) => {
-      const nextExpiry = SYMBOLS[nextSymbol].expiries[0];
-      const nextSnap = feed.getSnapshot(nextSymbol, nextExpiry);
+      setCustomKeyState('');
       setSymbolState(nextSymbol);
-      setExpiryState(nextSnap.expiry);
-      setSnapshot(nextSnap);
+      setExpiryState('');
+      feed.selectSymbol(nextSymbol);
     },
     [feed],
   );
 
   const setExpiry = useCallback(
     (nextExpiry: string) => {
-      const nextSnap = feed.getSnapshot(symbol, nextExpiry);
-      setExpiryState(nextSnap.expiry);
-      setSnapshot(nextSnap);
+      const trimmed = nextExpiry.trim();
+      setExpiryState(trimmed);
+      feed.selectExpiry(trimmed);
     },
-    [feed, symbol],
+    [feed],
+  );
+
+  const setCustomKey = useCallback(
+    (instrumentKey: string | null, label?: string) => {
+      const trimmed = instrumentKey?.trim() || '';
+      setCustomKeyState(trimmed);
+      setExpiryState('');
+      feed.setCustomInstrumentKey(trimmed || null, label);
+    },
+    [feed],
   );
 
   const togglePause = useCallback(() => {
@@ -60,18 +100,42 @@ export function useOptionChain(feed: MarketFeedProvider = marketFeed): UseOption
     });
   }, [feed]);
 
-  const stepTick = useCallback(() => {
-    feed.triggerTick();
+  const refreshNow = useCallback(async () => {
+    await feed.refreshNow();
+  }, [feed]);
+
+  const applyConfig = useCallback(
+    (next: Partial<UpstoxConfig>) => {
+      feed.configure(next);
+      setConfig(feed.getConfig());
+      setPaused(feed.isPaused());
+    },
+    [feed],
+  );
+
+  const disconnect = useCallback(() => {
+    clearUpstoxToken();
+    feed.configure({ accessToken: '', rememberToken: false });
+    feed.disconnect();
+    setConfig(feed.getConfig());
+    setPaused(feed.isPaused());
+    setExpiryState('');
   }, [feed]);
 
   return {
     symbol,
     expiry,
+    customKey,
     snapshot,
+    feedState,
+    config,
     paused,
     setSymbol,
     setExpiry,
+    setCustomKey,
     togglePause,
-    stepTick,
+    refreshNow,
+    applyConfig,
+    disconnect,
   };
 }

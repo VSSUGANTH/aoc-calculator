@@ -2,6 +2,7 @@ import {
   Calculator,
   ChevronDown,
   Columns2,
+  KeyRound,
   Moon,
   Pause,
   Play,
@@ -9,16 +10,24 @@ import {
   Sun,
   Table2,
 } from 'lucide-react';
-import { SYMBOL_LIST, SYMBOLS } from '../services/marketFeed';
-import type { Exchange, OptionChainSnapshot, SymbolId } from '../types/market';
-import { formatINR, formatSigned } from '../utils/aocMath';
+import { SYMBOL_LIST, SYMBOLS } from '../services/upstoxFeed';
+import type {
+  Exchange,
+  FeedState,
+  FeedStatus,
+  OptionChainSnapshot,
+  SymbolId,
+} from '../types/market';
+import { formatExpiryDisplay, formatINR, formatSigned } from '../utils/aocMath';
 
 export type ViewMode = 'chain' | 'split';
 
 interface HeaderBarProps {
   symbol: SymbolId;
   expiry: string;
-  snapshot: OptionChainSnapshot;
+  customKey: string;
+  snapshot: OptionChainSnapshot | null;
+  feedState: FeedState;
   paused: boolean;
   theme: 'dark' | 'light';
   viewMode: ViewMode;
@@ -26,8 +35,9 @@ interface HeaderBarProps {
   onSymbolChange: (symbol: SymbolId) => void;
   onExpiryChange: (expiry: string) => void;
   onTogglePause: () => void;
-  onStepTick: () => void;
+  onRefresh: () => void;
   onOpenCalculator: () => void;
+  onOpenUpstoxConfig: () => void;
   onToggleTheme: () => void;
 }
 
@@ -37,15 +47,61 @@ function exchangeBadgeClass(exchange: Exchange): string {
       return 'border-aoc-gold/35 bg-aoc-gold/10 text-aoc-gold';
     case 'BSE':
       return 'border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300';
-    case 'MCX':
-      return 'border-orange-500/35 bg-orange-500/10 text-orange-700 dark:text-orange-300';
+  }
+}
+
+function statusMeta(status: FeedStatus): {
+  label: string;
+  pillClass: string;
+  dotClass: string;
+  pingClass?: string;
+} {
+  switch (status) {
+    case 'live':
+      return {
+        label: 'UPSTOX LIVE',
+        pillClass:
+          'border-green-600/35 bg-green-600/10 text-green-700 dark:text-green-400',
+        dotClass: 'bg-green-600 dark:bg-green-500',
+        pingClass: 'bg-green-500',
+      };
+    case 'connecting':
+      return {
+        label: 'CONNECTING',
+        pillClass: 'border-aoc-gold/45 bg-aoc-gold/10 text-aoc-gold',
+        dotClass: 'bg-aoc-gold',
+        pingClass: 'bg-aoc-gold',
+      };
+    case 'paused':
+      return {
+        label: 'PAUSED',
+        pillClass:
+          'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+        dotClass: 'bg-amber-500',
+      };
+    case 'error':
+      return {
+        label: 'API ERROR',
+        pillClass:
+          'border-red-600/40 bg-red-600/10 text-red-700 dark:text-red-400',
+        dotClass: 'bg-red-600 dark:bg-red-500',
+      };
+    case 'unconfigured':
+    default:
+      return {
+        label: 'NOT CONNECTED',
+        pillClass: 'border-aoc-border bg-aoc-surface2 text-aoc-muted',
+        dotClass: 'bg-aoc-muted',
+      };
   }
 }
 
 export function HeaderBar({
   symbol,
   expiry,
+  customKey,
   snapshot,
+  feedState,
   paused,
   theme,
   viewMode,
@@ -53,25 +109,34 @@ export function HeaderBar({
   onSymbolChange,
   onExpiryChange,
   onTogglePause,
-  onStepTick,
+  onRefresh,
   onOpenCalculator,
+  onOpenUpstoxConfig,
   onToggleTheme,
 }: HeaderBarProps) {
-  const { config, summary } = snapshot;
-  const isPositive = summary.spotChange >= 0;
+  const activeExchange: Exchange = snapshot?.config.exchange ?? SYMBOLS[symbol].exchange;
+  const activeLotSize = snapshot?.config.lotSize ?? SYMBOLS[symbol].lotSize;
+  const summary = snapshot?.summary ?? null;
+  const isPositive = summary ? summary.spotChange >= 0 : true;
   const spotFlashClass =
-    summary.spotDir === 'up'
+    summary?.spotDir === 'up'
       ? 'flash-up'
-      : summary.spotDir === 'down'
+      : summary?.spotDir === 'down'
         ? 'flash-down'
         : '';
 
-  const updatedTime = new Date(summary.updatedAt).toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+  const updatedTimestamp = summary?.updatedAt ?? feedState.lastUpdatedAt;
+  const updatedTime = updatedTimestamp
+    ? new Date(updatedTimestamp).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      })
+    : null;
+
+  const badge = statusMeta(feedState.status);
+  const canControlFeed = feedState.status !== 'unconfigured';
 
   return (
     <header className="sticky top-0 z-30 border-b border-aoc-border bg-aoc-surface/90 backdrop-blur-md transition-colors">
@@ -120,13 +185,21 @@ export function HeaderBar({
               <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-aoc-muted" />
             </div>
             <span
-              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wider ${exchangeBadgeClass(config.exchange)}`}
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold tracking-wider ${exchangeBadgeClass(activeExchange)}`}
             >
-              {config.exchange}
+              {activeExchange}
             </span>
             <span className="font-num hidden rounded border border-aoc-border bg-aoc-surface2 px-1.5 py-0.5 text-[10px] font-medium text-aoc-muted lg:inline-block">
-              Lot {config.lotSize}
+              Lot {activeLotSize}
             </span>
+            {customKey && (
+              <span
+                className="font-num max-w-[170px] truncate rounded border border-aoc-gold/40 bg-aoc-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-aoc-gold"
+                title={`Custom underlying instrument key: ${customKey}`}
+              >
+                {customKey}
+              </span>
+            )}
           </div>
 
           {/* Expiry Selector */}
@@ -134,59 +207,70 @@ export function HeaderBar({
             <select
               aria-label="Select expiry date"
               value={expiry}
+              disabled={feedState.expiries.length === 0}
               onChange={(e) => onExpiryChange(e.target.value)}
-              className="font-num appearance-none rounded-lg border border-aoc-border bg-aoc-surface2 py-1.5 pl-2.5 pr-7 text-xs font-medium text-aoc-text outline-none transition hover:border-aoc-gold/50 focus:border-aoc-gold focus:ring-1 focus:ring-aoc-gold/30"
+              className="font-num appearance-none rounded-lg border border-aoc-border bg-aoc-surface2 py-1.5 pl-2.5 pr-7 text-xs font-medium text-aoc-text outline-none transition hover:border-aoc-gold/50 focus:border-aoc-gold focus:ring-1 focus:ring-aoc-gold/30 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {SYMBOLS[symbol].expiries.map((exp) => (
-                <option key={exp} value={exp}>
-                  {exp}
-                </option>
-              ))}
+              {feedState.expiries.length === 0 ? (
+                <option value="">No expiries</option>
+              ) : (
+                feedState.expiries.map((exp) => (
+                  <option key={exp} value={exp}>
+                    {formatExpiryDisplay(exp)}
+                  </option>
+                ))
+              )}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-aoc-muted" />
           </div>
 
-          {/* Live Spot + F-S Basis Ticker */}
-          <div
-            className="relative flex items-center gap-2 overflow-hidden rounded-lg border border-aoc-border bg-aoc-surface2 px-2.5 py-1"
-            title={`Prev Close: ${formatINR(summary.prevClose)} · Future: ${formatINR(summary.futurePrice)} · Updated ${updatedTime}`}
-          >
-            {spotFlashClass && (
-              <span
-                key={`spot-${summary.tickCount}`}
-                className={`pointer-events-none absolute inset-0 ${spotFlashClass}`}
-                aria-hidden="true"
-              />
-            )}
-            <span className="relative text-[10px] font-semibold uppercase tracking-wider text-aoc-gold">
-              Spot
-            </span>
-            <span className="font-num relative text-xs font-bold text-aoc-text sm:text-sm">
-              {formatINR(summary.spot)}
-            </span>
-            <span
-              className={`font-num relative text-[11px] font-semibold ${
-                isPositive
-                  ? 'text-green-700 dark:text-green-400'
-                  : 'text-red-700 dark:text-red-400'
-              }`}
+          {/* Live Spot (+ F-S Basis only when future data is present) */}
+          {summary && (
+            <div
+              className="relative flex items-center gap-2 overflow-hidden rounded-lg border border-aoc-border bg-aoc-surface2 px-2.5 py-1"
+              title={`Prev Close: ${formatINR(summary.prevClose)}${summary.hasFutureData ? ` · Future: ${formatINR(summary.futurePrice)}` : ''}${updatedTime ? ` · Updated ${updatedTime}` : ''}`}
             >
-              {formatSigned(summary.spotChange)} ({formatSigned(summary.spotChangePct, 2, '%')})
-            </span>
-            <span className="hidden h-3.5 w-px bg-aoc-border md:block" />
-            <span className="font-num relative hidden text-[10px] font-medium text-aoc-muted md:inline">
-              F-S{' '}
-              <span
-                className={
-                  summary.futureBasis >= 0
-                    ? 'font-semibold text-green-700 dark:text-green-400'
-                    : 'font-semibold text-red-700 dark:text-red-400'
-                }
-              >
-                {formatSigned(summary.futureBasis, 1)}
+              {spotFlashClass && (
+                <span
+                  key={`spot-${summary.tickCount}`}
+                  className={`pointer-events-none absolute inset-0 ${spotFlashClass}`}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="relative text-[10px] font-semibold uppercase tracking-wider text-aoc-gold">
+                Spot
               </span>
-            </span>
-          </div>
+              <span className="font-num relative text-xs font-bold text-aoc-text sm:text-sm">
+                {formatINR(summary.spot)}
+              </span>
+              <span
+                className={`font-num relative text-[11px] font-semibold ${
+                  isPositive
+                    ? 'text-green-700 dark:text-green-400'
+                    : 'text-red-700 dark:text-red-400'
+                }`}
+              >
+                {formatSigned(summary.spotChange)} ({formatSigned(summary.spotChangePct, 2, '%')})
+              </span>
+              {summary.hasFutureData && (
+                <>
+                  <span className="hidden h-3.5 w-px bg-aoc-border md:block" />
+                  <span className="font-num relative hidden text-[10px] font-medium text-aoc-muted md:inline">
+                    F-S{' '}
+                    <span
+                      className={
+                        summary.futureBasis >= 0
+                          ? 'font-semibold text-green-700 dark:text-green-400'
+                          : 'font-semibold text-red-700 dark:text-red-400'
+                      }
+                    >
+                      {formatSigned(summary.futureBasis, 1)}
+                    </span>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right: View Mode + Feed Status + Actions */}
@@ -225,49 +309,65 @@ export function HeaderBar({
             </button>
           </div>
 
-          {/* Live / Paused Status Pill */}
+          {/* Real Upstox Connection Status Pill */}
           <div
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-              paused
-                ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                : 'border-green-600/35 bg-green-600/10 text-green-700 dark:text-green-400'
-            }`}
-            title={`Last tick: ${updatedTime} (Tick #${summary.tickCount})`}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-wider ${badge.pillClass}`}
+            title={
+              feedState.error
+                ? feedState.error
+                : updatedTime
+                  ? `Last updated: ${updatedTime}${summary ? ` (Poll #${summary.tickCount})` : ''}`
+                  : 'Upstox API v2 connection status'
+            }
           >
             <span className="relative flex h-2 w-2">
-              {!paused && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-500 opacity-75" />
+              {badge.pingClass && (
+                <span
+                  className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${badge.pingClass}`}
+                />
               )}
-              <span
-                className={`relative inline-flex h-2 w-2 rounded-full ${
-                  paused ? 'bg-amber-500' : 'bg-green-600 dark:bg-green-500'
-                }`}
-              />
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${badge.dotClass}`} />
             </span>
-            <span>{paused ? 'Paused' : 'Live'}</span>
-            <span className="font-num hidden text-[10px] opacity-75 xl:inline">{updatedTime}</span>
+            <span>{badge.label}</span>
+            {updatedTime && feedState.status === 'live' && (
+              <span className="font-num hidden text-[10px] font-medium tracking-normal opacity-80 xl:inline">
+                {updatedTime}
+              </span>
+            )}
           </div>
 
           {/* Play / Pause Toggle */}
           <button
             type="button"
             onClick={onTogglePause}
-            aria-label={paused ? 'Resume live feed' : 'Pause live feed'}
-            title={paused ? 'Resume live updates' : 'Pause live updates'}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-aoc-border bg-aoc-surface2 text-aoc-text transition hover:border-aoc-gold/50 hover:text-aoc-gold focus:outline-none focus:ring-2 focus:ring-aoc-gold/40"
+            disabled={!canControlFeed}
+            aria-label={paused ? 'Resume live polling' : 'Pause live polling'}
+            title={paused ? 'Resume live polling' : 'Pause live polling'}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-aoc-border bg-aoc-surface2 text-aoc-text transition hover:border-aoc-gold/50 hover:text-aoc-gold focus:outline-none focus:ring-2 focus:ring-aoc-gold/40 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
           </button>
 
-          {/* Manual Step Tick */}
+          {/* Manual Refresh Button */}
           <button
             type="button"
-            onClick={onStepTick}
-            aria-label="Trigger next market tick"
-            title="Step next tick manually"
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-aoc-border bg-aoc-surface2 text-aoc-text transition hover:border-aoc-gold/50 hover:text-aoc-gold focus:outline-none focus:ring-2 focus:ring-aoc-gold/40"
+            onClick={onRefresh}
+            disabled={!canControlFeed || feedState.isFetching}
+            aria-label="Refresh option chain from Upstox"
+            title="Refresh option chain now"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-aoc-border bg-aoc-surface2 text-aoc-text transition hover:border-aoc-gold/50 hover:text-aoc-gold focus:outline-none focus:ring-2 focus:ring-aoc-gold/40 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className={`h-3.5 w-3.5 ${feedState.isFetching ? 'animate-spin' : ''}`} />
+          </button>
+
+          {/* Upstox API Config Button */}
+          <button
+            type="button"
+            onClick={onOpenUpstoxConfig}
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-aoc-border bg-aoc-surface2 px-2.5 text-xs font-semibold text-aoc-text transition hover:border-aoc-gold/50 hover:text-aoc-gold focus:outline-none focus:ring-2 focus:ring-aoc-gold/40"
+          >
+            <KeyRound className="h-3.5 w-3.5 text-aoc-gold" />
+            <span className="hidden sm:inline">Upstox API</span>
           </button>
 
           {/* Reversal Calculator Button */}

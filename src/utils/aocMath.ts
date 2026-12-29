@@ -345,6 +345,49 @@ function buildTopTwo(
   };
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Formats an ISO YYYY-MM-DD expiry date into human display form (e.g., '2027-01-02' → '02 Jan 2027').
+ */
+export function formatExpiryDisplay(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const day = match[3];
+  const month = MONTHS[monthIdx];
+  if (!month) return isoDate;
+  return `${day} ${month} ${year}`;
+}
+
+/**
+ * Computes Days to Expiry (DTE) from an ISO YYYY-MM-DD expiry date relative to today (clamped >= 1).
+ */
+export function computeDteFromExpiry(expiryIso: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiryIso.trim());
+  if (!match) return 1;
+  const expiryMs = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const now = new Date();
+  const todayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const diffDays = Math.ceil((expiryMs - todayMs) / (1000 * 60 * 60 * 24));
+  return Math.max(1, diffDays);
+}
+
+/**
+ * Infers the base strike interval from sorted option chain rows.
+ */
+function inferStrikeStep(sortedRows: RawOptionRow[], fallback: number): number {
+  let minGap = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < sortedRows.length; i++) {
+    const gap = round(sortedRows[i].strike - sortedRows[i - 1].strike, 4);
+    if (gap > 0 && gap < minGap) {
+      minGap = gap;
+    }
+  }
+  return Number.isFinite(minGap) ? minGap : fallback;
+}
+
 export interface ComputeSummaryOptions {
   timeYears?: number;
   riskFreeRate?: number;
@@ -355,7 +398,8 @@ export interface ComputeSummaryOptions {
 
 /**
  * Transforms raw option rows into a fully enriched OptionChainSnapshot with AOC levels,
- * Greeks, Heat Tiers, GEX, TV/LTP breakdown, PCR/CPR, Max Pain, Sentiment Score, Reversal Prices,
+ * broker Greeks (with optional BS fallback only when timeYears is explicitly supplied),
+ * Heat Tiers, GEX, TV/LTP breakdown, PCR/CPR, Max Pain, Sentiment Score, Reversal Prices,
  * Break-evens, and per-cell flash directions.
  */
 export function computeSummaryAndFlags(
@@ -368,10 +412,15 @@ export function computeSummaryAndFlags(
   options?: ComputeSummaryOptions,
 ): OptionChainSnapshot {
   const sortedRows = [...rawRows].sort((a, b) => a.strike - b.strike);
+  const effectiveStep = inferStrikeStep(sortedRows, config.step);
+  const resolvedConfig: SymbolConfig =
+    effectiveStep !== config.step ? { ...config, step: effectiveStep } : config;
+
   const sameContext =
     prevSnapshot !== undefined &&
     prevSnapshot.symbol === config.id &&
-    prevSnapshot.expiry === expiry;
+    prevSnapshot.expiry === expiry &&
+    prevSnapshot.config.instrumentKey === config.instrumentKey;
 
   const prevRowMap = new Map<number, OptionRow>();
   if (sameContext && prevSnapshot) {
@@ -380,16 +429,11 @@ export function computeSummaryAndFlags(
     }
   }
 
-  const expiryIdx = Math.max(0, config.expiries.indexOf(expiry));
-  const defaultTimeYears =
-    ((config.exchange === 'MCX' ? 18 : 4) + expiryIdx * (config.exchange === 'MCX' ? 30 : 7)) / 365;
-  const timeYears = options?.timeYears ?? defaultTimeYears;
-  const riskFreeRate = options?.riskFreeRate ?? (config.exchange === 'MCX' ? 0.065 : 0.068);
-  const futurePrice = round(
-    options?.futurePrice ?? spot + spot * riskFreeRate * Math.min(timeYears, 30 / 365) * 0.4,
-    2,
-  );
-  const futureBasis = round(futurePrice - spot, 2);
+  const timeYears = options?.timeYears;
+  const riskFreeRate = options?.riskFreeRate ?? 0.068;
+  const hasFutureData = options?.futurePrice !== undefined;
+  const futurePrice = round(options?.futurePrice ?? spot, 2);
+  const futureBasis = hasFutureData ? round(futurePrice - spot, 2) : 0;
   const shiftEvents = options?.shiftEvents ?? (sameContext ? prevSnapshot?.summary.shiftEvents : undefined) ?? [];
   const priceHistory = options?.priceHistory ?? (sameContext ? prevSnapshot?.summary.priceHistory : undefined) ?? [];
 
@@ -402,8 +446,8 @@ export function computeSummaryAndFlags(
 
   let atmStrike = sortedRows[0]?.strike ?? spot;
   let minStrikeDist = Number.POSITIVE_INFINITY;
-  let atmCallIv = config.baseIv;
-  let atmPutIv = config.baseIv;
+  let atmCallIv = 0;
+  let atmPutIv = 0;
 
   for (const r of sortedRows) {
     totalCallOi += r.call.oi;
@@ -495,7 +539,7 @@ export function computeSummaryAndFlags(
     const { callReversal, putReversal } = computeStrikeReversals(
       raw.strike,
       spot,
-      config.step,
+      effectiveStep,
       raw.call.ltp,
       raw.put.ltp,
       raw.call.oi,
@@ -509,22 +553,41 @@ export function computeSummaryAndFlags(
     const callTimeValue = round(Math.max(0, raw.call.ltp - callIntrinsic), 2);
     const putTimeValue = round(Math.max(0, raw.put.ltp - putIntrinsic), 2);
 
-    const callGreeks = computeBlackScholesGreeks(
-      spot,
-      raw.strike,
-      timeYears,
-      riskFreeRate,
-      raw.call.iv / 100,
-      'call',
-    );
-    const putGreeks = computeBlackScholesGreeks(
-      spot,
-      raw.strike,
-      timeYears,
-      riskFreeRate,
-      raw.put.iv / 100,
-      'put',
-    );
+    const zeroGreeks: Greeks = { delta: 0, gamma: 0, theta: 0, vega: 0 };
+    const callGreeks: Greeks = raw.call.greeks
+      ? {
+          delta: raw.call.greeks.delta,
+          gamma: raw.call.greeks.gamma,
+          theta: raw.call.greeks.theta,
+          vega: raw.call.greeks.vega,
+        }
+      : timeYears !== undefined
+        ? computeBlackScholesGreeks(
+            spot,
+            raw.strike,
+            timeYears,
+            riskFreeRate,
+            raw.call.iv / 100,
+            'call',
+          )
+        : zeroGreeks;
+    const putGreeks: Greeks = raw.put.greeks
+      ? {
+          delta: raw.put.greeks.delta,
+          gamma: raw.put.greeks.gamma,
+          theta: raw.put.greeks.theta,
+          vega: raw.put.greeks.vega,
+        }
+      : timeYears !== undefined
+        ? computeBlackScholesGreeks(
+            spot,
+            raw.strike,
+            timeYears,
+            riskFreeRate,
+            raw.put.iv / 100,
+            'put',
+          )
+        : zeroGreeks;
 
     // Dealer Net Gamma Exposure proxy in Cr INR
     gexRaw += (raw.call.oi * callGreeks.gamma - raw.put.oi * putGreeks.gamma) * spot * spot * 0.01 / 1e7;
@@ -612,6 +675,12 @@ export function computeSummaryAndFlags(
       iv: round(raw.call.iv, 2),
       ltp: round(raw.call.ltp, 2),
       netChg: round(raw.call.netChg, 2),
+      bidPrice: raw.call.bidPrice,
+      askPrice: raw.call.askPrice,
+      bidQty: raw.call.bidQty,
+      askQty: raw.call.askQty,
+      pop: raw.call.pop,
+      instrumentKey: raw.call.instrumentKey,
       timeValue: callTimeValue,
       intrinsicValue: callIntrinsic,
       greeks: callGreeks,
@@ -649,6 +718,12 @@ export function computeSummaryAndFlags(
       iv: round(raw.put.iv, 2),
       ltp: round(raw.put.ltp, 2),
       netChg: round(raw.put.netChg, 2),
+      bidPrice: raw.put.bidPrice,
+      askPrice: raw.put.askPrice,
+      bidQty: raw.put.bidQty,
+      askQty: raw.put.askQty,
+      pop: raw.put.pop,
+      instrumentKey: raw.put.instrumentKey,
       timeValue: putTimeValue,
       intrinsicValue: putIntrinsic,
       greeks: putGreeks,
@@ -758,6 +833,8 @@ export function computeSummaryAndFlags(
     : [];
 
   const summary: ChainSummary = {
+    dataSource: 'upstox',
+    hasFutureData,
     spot: round(spot, 2),
     prevClose: round(prevClose, 2),
     spotChange,
@@ -798,9 +875,9 @@ export function computeSummaryAndFlags(
   };
 
   return {
-    symbol: config.id,
+    symbol: resolvedConfig.id,
     expiry,
-    config,
+    config: resolvedConfig,
     summary,
     rows,
   };

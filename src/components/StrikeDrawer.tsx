@@ -20,7 +20,9 @@ import {
 } from 'recharts';
 import type { OptionChainSnapshot } from '../types/market';
 import {
+  computeDteFromExpiry,
   formatCompactOI,
+  formatExpiryDisplay,
   formatINR,
   formatNumber,
   formatSigned,
@@ -97,10 +99,24 @@ export function StrikeDrawer({
       ? 'Call ITM · Put OTM'
       : 'Put ITM · Call OTM';
 
+  const hasBidAsk =
+    row.call.bidPrice !== undefined ||
+    row.call.askPrice !== undefined ||
+    row.put.bidPrice !== undefined ||
+    row.put.askPrice !== undefined;
+
+  const hasPop = row.call.pop !== undefined || row.put.pop !== undefined;
+
+  const formatBidAsk = (bid?: number, bidQty?: number, ask?: number, askQty?: number) => {
+    const bidStr =
+      bid !== undefined ? `${formatNumber(bid, 2)}${bidQty !== undefined ? ` (${formatCompactOI(bidQty)})` : ''}` : '—';
+    const askStr =
+      ask !== undefined ? `${formatNumber(ask, 2)}${askQty !== undefined ? ` (${formatCompactOI(askQty)})` : ''}` : '—';
+    return `${bidStr} / ${askStr}`;
+  };
+
   const handleOpenCalc = () => {
-    const expiryIdx = Math.max(0, config.expiries.indexOf(snapshot.expiry));
-    const defaultDte =
-      config.exchange === 'MCX' ? 18 + expiryIdx * 30 : 4 + expiryIdx * 7;
+    const defaultDte = computeDteFromExpiry(snapshot.expiry);
     onOpenCalculator({
       spot: summary.spot,
       strike: row.strike,
@@ -145,7 +161,7 @@ export function StrikeDrawer({
                 {formatNumber(row.strike, 0)}
               </h2>
               <span className="rounded border border-aoc-border bg-aoc-bg px-1.5 py-0.5 text-[10px] font-semibold text-aoc-muted">
-                {config.id} · {snapshot.expiry}
+                {config.label} · {formatExpiryDisplay(snapshot.expiry)}
               </span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -376,6 +392,42 @@ export function StrikeDrawer({
                   </td>
                   <td className="px-3 py-1.5 text-right text-aoc-muted">{formatINR(putBe)}</td>
                 </tr>
+                {hasBidAsk && (
+                  <tr>
+                    <td className="px-3 py-1.5 text-[10px] text-aoc-text">
+                      {formatBidAsk(
+                        row.call.bidPrice,
+                        row.call.bidQty,
+                        row.call.askPrice,
+                        row.call.askQty,
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-center font-sans text-[11px] text-aoc-muted">
+                      Bid / Ask (Qty)
+                    </td>
+                    <td className="px-3 py-1.5 text-right text-[10px] text-aoc-text">
+                      {formatBidAsk(
+                        row.put.bidPrice,
+                        row.put.bidQty,
+                        row.put.askPrice,
+                        row.put.askQty,
+                      )}
+                    </td>
+                  </tr>
+                )}
+                {hasPop && (
+                  <tr>
+                    <td className="px-3 py-1.5 font-medium text-aoc-gold">
+                      {row.call.pop !== undefined ? `${row.call.pop.toFixed(1)}%` : '—'}
+                    </td>
+                    <td className="px-3 py-1.5 text-center font-sans text-[11px] text-aoc-muted">
+                      POP %
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-medium text-aoc-gold">
+                      {row.put.pop !== undefined ? `${row.put.pop.toFixed(1)}%` : '—'}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
